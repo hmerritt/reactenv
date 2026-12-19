@@ -15,6 +15,9 @@ yarn start
 
 # build
 yarn build
+
+# rebuild and verify the minified app renders both placeholders
+yarn test
 ```
 
 ---
