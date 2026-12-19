@@ -10,8 +10,8 @@
         "skipLibCheck": true,
         "strict": true,
         "lib": ["DOM", "ESNext", "esnext.disposable"],
-        "module": "CommonJS",
-        "moduleResolution": "Node",
+        "module": "Node16",
+        "types": ["node"],
         "target": "es2022"
     },
     "exclude": ["node_modules"],

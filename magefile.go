@@ -229,7 +229,7 @@ func (Release) Prep() error {
 		// Copy binary into npm directory
 		if releaseArchsNpmDirectories[archIndex] != "" {
 			log.Debug(archLog, "copy binary into npm directory")
-			CopyFile(binFilePath, path.Join("npm", releaseArchsNpmDirectories[archIndex], path.Base(binFilePath)))
+			FileCopy(binFilePath, path.Join("npm", releaseArchsNpmDirectories[archIndex], path.Base(binFilePath)))
 		}
 	}
 
@@ -240,7 +240,7 @@ func (Release) Prep() error {
 	}
 	for _, arch := range releaseArchs {
 		zipFilePath := fmt.Sprintf("bin/%s_%s_%s.zip", BINARY_FILENAME, releaseVersion, arch)
-		CopyFile(zipFilePath, path.Join("dist", path.Base(zipFilePath)))
+		FileMove(zipFilePath, path.Join("dist", path.Base(zipFilePath)))
 	}
 
 	return nil
@@ -352,8 +352,10 @@ func UpdateDeps() error {
 	log := NewLogger()
 	defer log.End()
 	return RunSync([][]string{
-		{"go", "get", "-u", "all"},
+		// Update from our entry points so removed dependency internals aren't requested by name.
+		{"go", "get", "-u", "-t", "-tags=mage,tools", "./..."},
 		{"go", "mod", "tidy"},
+		{"go", "mod", "vendor"},
 	})
 }
 

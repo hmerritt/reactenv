@@ -15,6 +15,12 @@ yarn add -D @reactenv/webpack
 pnpm add -D @reactenv/webpack
 ```
 
+## Building from source
+
+For development, we recommend Node.js 24.11+ and the Yarn version pinned in `package.json`.
+Run `yarn install --immutable` and `yarn test` to build and check both module formats.
+The plugin supports Node.js 16+ and Webpack `^5.97.1` at runtime.
+
 ## Usage
 
 See [example webpack](https://github.com/hmerritt/reactenv/blob/master/examples/react-webpack/README.md) for an example project.

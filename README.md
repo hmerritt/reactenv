@@ -30,6 +30,8 @@ https://github.com/user-attachments/assets/c51465c9-d828-45e5-b469-a95e743d7d02
 
 ## Install
 
+The macOS binaries require macOS 13 Ventura or later on Intel and Apple silicon.
+
 Grab the latest binary from the releases page [here](https://github.com/hmerritt/reactenv/releases/latest).
 
 Or install globally from npm:

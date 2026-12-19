@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -33,7 +34,7 @@ const (
 )
 
 // ----------------------------------------------------------------------------
-// Runtime
+// region Runtime
 // ----------------------------------------------------------------------------
 
 // Runs a single cmd command, and streams the output to stdout
@@ -138,7 +139,7 @@ func RunParallel(commands [][]string) error {
 }
 
 // ----------------------------------------------------------------------------
-// CLI
+// region CLI
 // ----------------------------------------------------------------------------
 
 type Logger struct {
@@ -230,7 +231,7 @@ func DurationSince(since time.Time) string {
 }
 
 // ----------------------------------------------------------------------------
-// FLAGS + GIT
+// region FLAGS + GIT
 // ----------------------------------------------------------------------------
 
 func BuildLdFlagValue(packageName, name, value string) string {
@@ -287,7 +288,7 @@ func GitBranch() string {
 }
 
 // ----------------------------------------------------------------------------
-// MISC
+// region FILES
 // ----------------------------------------------------------------------------
 
 // Returns the filename of the application binary, based on the current OS.
@@ -298,27 +299,50 @@ func BinaryFilenameForCurrentOS(filename string) string {
 	return filename
 }
 
-// Checks if an executable exists in PATH
-func ExecExists(e string) bool {
-	_, err := exec.LookPath(e)
-	return err == nil
-}
-
-// Get ENV, or use fallback value
-func GetEnv(key, fallback string) string {
-	if value, ok := os.LookupEnv(key); ok {
-		return value
-	}
-	return fallback
-}
-
-func CopyFile(src, dst string) error {
+func FileCopy(src, dst string) error {
 	input, err := os.ReadFile(src)
 	if err != nil {
 		return err
 	}
 
 	err = os.WriteFile(dst, input, 0644)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func FileMove(src, dst string) error {
+	return os.Rename(src, dst)
+}
+
+// Adds a single file to a zip writer
+func ZipAddFile(zipWriter *zip.Writer, filePath string) error {
+	fileToZip, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer fileToZip.Close()
+
+	info, err := fileToZip.Stat()
+	if err != nil {
+		return err
+	}
+
+	header, err := zip.FileInfoHeader(info)
+	if err != nil {
+		return err
+	}
+
+	header.Method = zip.Deflate
+
+	writer, err := zipWriter.CreateHeader(header)
+	if err != nil {
+		return err
+	}
+
+	_, err = io.Copy(writer, fileToZip)
 	if err != nil {
 		return err
 	}
@@ -339,13 +363,27 @@ func ZipFiles(zipPath string, files ...string) error {
 
 	// Add the files to the ZIP archive
 	for _, file := range files {
-		fileToZip, err := os.Open(file)
+		err = ZipAddFile(zipWriter, file)
 		if err != nil {
 			return err
 		}
-		defer fileToZip.Close()
+	}
 
-		info, err := fileToZip.Stat()
+	return nil
+}
+
+// Zip an entire directory. Preserves directory structure.
+func ZipDir(zipPath, dirPath string) error {
+	zipFile, err := os.Create(zipPath)
+	if err != nil {
+		return err
+	}
+	defer zipFile.Close()
+
+	zipWriter := zip.NewWriter(zipFile)
+	defer zipWriter.Close()
+
+	return filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -355,20 +393,139 @@ func ZipFiles(zipPath string, files ...string) error {
 			return err
 		}
 
+		relPath, err := filepath.Rel(dirPath, path)
+		if err != nil {
+			return err
+		}
+
+		header.Name = filepath.ToSlash(relPath)
 		header.Method = zip.Deflate
 
-		writer, err := zipWriter.CreateHeader(header)
+		writerPart, err := zipWriter.CreateHeader(header)
 		if err != nil {
 			return err
 		}
 
-		_, err = io.Copy(writer, fileToZip)
-		if err != nil {
-			return err
+		if !info.IsDir() {
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+
+			_, err = io.Copy(writerPart, file)
+			if err != nil {
+				return err
+			}
 		}
+
+		return nil
+	})
+}
+
+// ----------------------------------------------------------------------------
+// region FTP
+// ----------------------------------------------------------------------------
+
+type FTP struct {
+	Config *ssh.ClientConfig
+	Conn   *ssh.Client
+	Client *sftp.Client
+}
+
+func NewFTP(host, username, password string) (*FTP, error) {
+	config := &ssh.ClientConfig{
+		User: username,
+		Auth: []ssh.AuthMethod{
+			ssh.Password(password),
+		},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+	}
+
+	conn, err := ssh.Dial("tcp", fmt.Sprintf("%s:%s", host, "22"), config)
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := sftp.NewClient(conn)
+	if err != nil {
+		return nil, err
+	}
+
+	return &FTP{
+		Config: config,
+		Conn:   conn,
+		Client: client,
+	}, nil
+}
+
+func (f *FTP) Close() error {
+	err := f.Conn.Close()
+	if err != nil {
+		return err
+	}
+	return f.Client.Close()
+}
+
+func (f *FTP) UploadFile(localFilePath, remotePath string) error {
+	localFile, err := os.Open(localFilePath)
+	if err != nil {
+		return err
+	}
+	defer localFile.Close()
+
+	remoteFile, err := f.Client.Create(remotePath)
+	if err != nil {
+		return err
+	}
+	defer remoteFile.Close()
+
+	_, err = remoteFile.ReadFrom(localFile)
+	if err != nil {
+		return err
 	}
 
 	return nil
+}
+
+func (f *FTP) UploadDir(localPath, remotePath string) error {
+	err := f.Client.Mkdir(remotePath)
+	if err != nil && !os.IsExist(err) {
+		// If the directory already exists, ignore the error
+		return err
+	}
+
+	localDir, err := os.Open(localPath)
+	if err != nil {
+		return err
+	}
+	defer localDir.Close()
+
+	return filepath.Walk(localPath, func(fpath string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+
+		relPath, err := filepath.Rel(localPath, fpath)
+		if err != nil {
+			return err
+		}
+
+		if info.IsDir() {
+			err = f.Client.Mkdir(path.Join(remotePath, relPath))
+			if err != nil && !os.IsExist(err) {
+				// If the directory already exists, ignore the error
+				return err
+			}
+		} else {
+			err = f.UploadFile(fpath, path.Join(remotePath, relPath))
+			if err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
 }
 
 // Upload all files in a directory to a FTP server
@@ -445,4 +602,22 @@ func FTPUploadDir(host, username, password, remotePath, localPath, releaseVersio
 	}
 
 	return nil
+}
+
+// ----------------------------------------------------------------------------
+// region MISC
+// ----------------------------------------------------------------------------
+
+// Checks if an executable exists in PATH
+func ExecExists(e string) bool {
+	_, err := exec.LookPath(e)
+	return err == nil
+}
+
+// Get ENV, or use fallback value
+func GetEnv(key, fallback string) string {
+	if value, ok := os.LookupEnv(key); ok {
+		return value
+	}
+	return fallback
 }

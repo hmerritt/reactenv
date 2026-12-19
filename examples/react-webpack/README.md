@@ -4,6 +4,8 @@ This example uses the `@reactenv/webpack` plugin for Webpack.
 
 ## Local setup
 
+For development, we recommend Node.js 24.11+ and the Yarn version pinned in `package.json`.
+
 ```sh
 # install
 yarn

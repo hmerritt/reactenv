@@ -4,5 +4,5 @@
         "outDir": "./types"
     },
     "exclude": ["**/__tests__/*"],
-    "include": ["./src/**/*.ts"]
+    "include": ["./src/**/*.ts", "./src/**/*.cts"]
 }
