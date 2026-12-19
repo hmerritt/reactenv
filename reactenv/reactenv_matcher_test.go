@@ -1,10 +1,43 @@
 package reactenv
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestFileMatchErrorMessage(t *testing.T) {
+	regexErr := errors.New("unclosed class")
+	globErr := errors.New("bad range")
+	tests := []struct {
+		name string
+		err  *FileMatchError
+		want string
+	}{
+		{name: "Nil", want: ""},
+		{
+			name: "Regex",
+			err:  &FileMatchError{Pattern: "regex:[", Mode: fileMatchModeRegex, Err: regexErr},
+			want: "file match pattern 'regex:[' is not valid for regex: unclosed class",
+		},
+		{
+			name: "Glob",
+			err:  &FileMatchError{Pattern: "glob:[", Mode: fileMatchModeGlob, Err: globErr},
+			want: "file match pattern 'glob:[' is not valid for glob: bad range",
+		},
+		{
+			name: "Auto",
+			err:  &FileMatchError{Pattern: "[", Mode: fileMatchModeAuto, Err: globErr, AutoRegexErr: regexErr},
+			want: "file match pattern '[' is not valid as regex or glob: regex error: unclosed class; glob error: bad range",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, tt.err.Error())
+		})
+	}
+}
 
 func TestBuildFileMatcherModes(t *testing.T) {
 	t.Run("AutoRegex", func(t *testing.T) {
